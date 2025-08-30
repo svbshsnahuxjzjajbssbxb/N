@@ -1,0 +1,189 @@
+-- Nexo Anti-Hit GUI (Fully Working + Expiration)
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local player = Players.LocalPlayer
+
+-- SCRIPT EXPIRATION CHECK (6 hours)
+local scriptStartTime = tick() -- time script loaded
+local maxTime = 6 * 60 * 60 -- 6 hours in seconds
+
+local function checkExpiration()
+    if tick() - scriptStartTime > maxTime then
+        warn("Nexo Anti-Hit GUI: Script patched!")
+        local gui = player:FindFirstChild("PlayerGui"):FindFirstChild("NexoAntiHitGUI")
+        if gui then gui:Destroy() end
+        return true
+    end
+    return false
+end
+
+if checkExpiration() then return end -- stop immediately if expired
+
+-- GUI Setup
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "NexoAntiHitGUI"
+screenGui.Parent = player:WaitForChild("PlayerGui")
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0,250,0,180)
+frame.Position = UDim2.new(0.5,-125,0.3,-90)
+frame.BackgroundColor3 = Color3.new(0,0,0)
+frame.BorderSizePixel = 0
+frame.Active = true
+frame.Draggable = true
+frame.Parent = screenGui
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1,0,0,30)
+title.Position = UDim2.new(0,0,0,0)
+title.BackgroundTransparency = 1
+title.TextColor3 = Color3.new(1,1,1)
+title.Font = Enum.Font.SourceSansBold
+title.TextSize = 20
+title.Text = "Nexo Anti Hit"
+title.Parent = frame
+
+-- Button creator
+local function createButton(name,text,y)
+    local btn = Instance.new("TextButton")
+    btn.Name = name
+    btn.Size = UDim2.new(0.9,0,0,30)
+    btn.Position = UDim2.new(0.05,0,0,y)
+    btn.BackgroundColor3 = Color3.new(1,0,0)
+    btn.Text = text
+    btn.TextColor3 = Color3.new(1,1,1)
+    btn.Font = Enum.Font.SourceSansBold
+    btn.TextSize = 18
+    btn.Parent = frame
+    return btn
+end
+
+local antiHitBtn = createButton("AntiHitBtn","Anti Hit",40)
+local savePosBtn = createButton("SavePosBtn","Save Position",80)
+local tpBackBtn = createButton("TPBackBtn","TP Back",120)
+
+-- Rainbow effect
+local rainbowBG = {antiHitBtn,savePosBtn,tpBackBtn}
+local hue = 0
+RunService.RenderStepped:Connect(function()
+    if checkExpiration() then return end
+    hue = (hue + 1) % 360
+    local color = Color3.fromHSV(hue/360,1,1)
+    for _,obj in ipairs(rainbowBG) do
+        obj.BackgroundColor3 = color
+    end
+end)
+
+-- Variables
+local lastPos
+local antiHitEnabled = false
+local hrp
+local teleportOutPosition = Vector3.new(0,-5000,0)
+
+-- Get HumanoidRootPart
+local function getHRP(char)
+    return char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso")
+end
+
+-- Torso only + make untouchable
+local function makeTorsoOnly(char)
+    hrp = getHRP(char)
+    for _,p in ipairs(char:GetChildren()) do
+        if p:IsA("BasePart") then
+            p.CanCollide = false
+            p.Anchored = false
+            if p == hrp then
+                p.Transparency = 0
+            else
+                p.Transparency = 1
+            end
+        elseif p:IsA("Accessory") then
+            p:Destroy()
+        end
+    end
+end
+
+-- Anti-Hit: constantly keep torso intangible
+RunService.RenderStepped:Connect(function()
+    if checkExpiration() then return end
+    if antiHitEnabled and hrp and hrp.Parent then
+        local pos = hrp.Position
+        hrp.CFrame = CFrame.new(pos.X, teleportOutPosition.Y + 2, pos.Z)
+        local hum = hrp.Parent:FindFirstChildOfClass("Humanoid")
+        if hum then hum.Health = hum.MaxHealth end
+    end
+end)
+
+-- Teleport outside but allow movement
+local outsideConn
+local function teleportOut(char)
+    if checkExpiration() then return end
+    hrp = getHRP(char)
+    if not hrp then return end
+    antiHitEnabled = true
+    makeTorsoOnly(char)
+    if outsideConn then outsideConn:Disconnect() end
+    outsideConn = RunService.RenderStepped:Connect(function()
+        if hrp and hrp.Parent then
+            local pos = hrp.Position
+            hrp.CFrame = CFrame.new(pos.X, teleportOutPosition.Y + 2, pos.Z)
+        end
+    end)
+end
+
+-- Save / TP Back
+local function savePosition(char)
+    if checkExpiration() then return end
+    hrp = getHRP(char)
+    if hrp then lastPos = hrp.Position end
+end
+
+local function teleportBack(char)
+    if checkExpiration() then return end
+    hrp = getHRP(char)
+    if not hrp or not lastPos then return end
+    antiHitEnabled = false
+    if outsideConn then outsideConn:Disconnect() outsideConn = nil end
+    for _,p in ipairs(char:GetChildren()) do
+        if p:IsA("BasePart") then
+            p.Transparency = 0
+            p.CanCollide = true
+        end
+    end
+    hrp.CFrame = CFrame.new(lastPos)
+end
+
+-- Button Actions
+antiHitBtn.MouseButton1Click:Connect(function()
+    if checkExpiration() then return end
+    local char = player.Character or player.CharacterAdded:Wait()
+    teleportOut(char)
+end)
+savePosBtn.MouseButton1Click:Connect(function()
+    if checkExpiration() then return end
+    local char = player.Character or player.CharacterAdded:Wait()
+    savePosition(char)
+end)
+tpBackBtn.MouseButton1Click:Connect(function()
+    if checkExpiration() then return end
+    local char = player.Character or player.CharacterAdded:Wait()
+    teleportBack(char)
+end)
+
+-- Handle respawns / Brainrot
+player.CharacterAdded:Connect(function(char)
+    char:WaitForChild("HumanoidRootPart",5)
+    if antiHitEnabled then
+        makeTorsoOnly(char)
+    end
+    char.DescendantAdded:Connect(function(desc)
+        if antiHitEnabled then
+            if desc:IsA("BasePart") and desc ~= getHRP(char) then
+                desc.Transparency = 1
+                desc.CanCollide = false
+            elseif desc:IsA("Accessory") then
+                desc:Destroy()
+            end
+        end
+    end)
+end)
